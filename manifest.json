@@ -2,7 +2,7 @@
   "name": "CapilaroMed — Dr Miguel Angel Apaza",
   "short_name": "CapilaroMed",
   "description": "Regla, calibrador y medición de capilaroscopia en vivo y sobre imagen. Medicina Interna - Reumatología.",
-  "start_url": "./capilaromed.html",
+  "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
