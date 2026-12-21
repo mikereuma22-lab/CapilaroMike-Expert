@@ -1,0 +1,1400 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <title>CapilaroMed — Regla y Calibrador de Capilaroscopia en Vivo</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] }
+        }
+      }
+    }
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0f172a;
+      color: #f1f5f9;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    #mainCanvas {
+      touch-action: none;
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+      position: relative;
+      z-index: 10;
+    }
+    .mode-pan #mainCanvas { cursor: grab; }
+    .mode-pan #mainCanvas:active { cursor: grabbing; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+    .tool-btn.active {
+      background: linear-gradient(135deg, #06b6d4, #0284c7);
+      color: #ffffff;
+      border-color: #38bdf8;
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+    }
+    .source-btn.active {
+      background: #0ea5e9;
+      color: #ffffff;
+      box-shadow: 0 1px 6px rgba(14, 165, 233, 0.35);
+    }
+    .toast-enter { animation: toastIn 0.22s ease-out forwards; }
+    @keyframes toastIn {
+      from { opacity: 0; transform: translate(-50%, 14px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
+    }
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+    .live-dot { animation: pulseDot 1.3s ease-in-out infinite; }
+  </style>
+</head>
+<body class="flex flex-col h-screen w-screen overflow-hidden bg-[#0f172a] text-slate-100 font-sans">
+
+  <!-- Barra Superior -->
+  <header class="flex items-center justify-between gap-2 px-3 sm:px-4 py-2 bg-[#0f172a] border-b border-slate-800 shrink-0 z-20">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <!-- Ilustración SVG circular simulando vista de capilaroscopia -->
+      <div class="w-10 h-10 rounded-full shrink-0 shadow-lg ring-2 ring-slate-600/80 overflow-hidden bg-[#2b0f16]" title="CapilaroMed — Vista de capilaroscopia">
+        <svg viewBox="0 0 64 64" class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <radialGradient id="nailbedBg" cx="50%" cy="45%" r="55%">
+              <stop offset="0%" stop-color="#8b3a47" />
+              <stop offset="55%" stop-color="#581e28" />
+              <stop offset="100%" stop-color="#260b11" />
+            </radialGradient>
+            <linearGradient id="lensRim" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#94a3b8" stop-opacity="0.85" />
+              <stop offset="50%" stop-color="#334155" stop-opacity="0.9" />
+              <stop offset="100%" stop-color="#cbd5e1" stop-opacity="0.7" />
+            </linearGradient>
+            <clipPath id="circleClip">
+              <circle cx="32" cy="32" r="29" />
+            </clipPath>
+          </defs>
+
+          <!-- Fondo del lecho ungueal -->
+          <circle cx="32" cy="32" r="30" fill="url(#nailbedBg)" />
+
+          <g clip-path="url(#circleClip)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <!-- Borde distal sutil (cutícula) -->
+            <path d="M4 22 Q32 14 60 22" stroke="#d4a5ab" stroke-opacity="0.25" stroke-width="6" />
+
+            <!-- Sombra suave de las asas capilares -->
+            <g stroke="#1a0508" stroke-opacity="0.45" stroke-width="4.2">
+              <path d="M16 54 L17 29 Q19 22 22 29 L23 54" />
+              <path d="M27 56 L28 24 Q31.5 16 35 24 L36 56" />
+              <path d="M39 54 L40 27 Q43 20 46 27 L47 54" />
+              <path d="M50 53 L51 34 Q53.5 29 56 34 L57 53" />
+            </g>
+
+            <!-- Asas capilares en horquilla / U -->
+            <path d="M16 54 L17 29 Q19 22 22 29 L23 54" stroke="#b91c34" stroke-width="2.4" />
+            <path d="M27 56 L28 24 Q31.5 16 35 24 L36 56" stroke="#ef4444" stroke-width="2.8" />
+            <path d="M39 54 L40 27 Q43 20 46 27 L47 54" stroke="#dc2640" stroke-width="2.5" />
+            <path d="M50 53 L51 34 Q53.5 29 56 34 L57 53" stroke="#9f1239" stroke-width="2.1" />
+
+            <!-- Brillos sutiles en el ápice de las asas -->
+            <path d="M18.3 26.2 Q19 24.4 20.5 26.2" stroke="#fca5a5" stroke-opacity="0.7" stroke-width="0.9" />
+            <path d="M29.8 20.8 Q31.5 18.2 33.4 20.8" stroke="#fecaca" stroke-opacity="0.8" stroke-width="1" />
+            <path d="M41.3 24.2 Q43 22.1 44.5 24.2" stroke="#fca5a5" stroke-opacity="0.75" stroke-width="0.9" />
+
+            <!-- Reflejo de lente de microscopio -->
+            <path d="M11 20 A24 24 0 0 1 36 8" stroke="#ffffff" stroke-opacity="0.22" stroke-width="2" />
+          </g>
+
+          <!-- Borde metálico / aro de lente -->
+          <circle cx="32" cy="32" r="29.5" fill="none" stroke="url(#lensRim)" stroke-width="2.5" />
+        </svg>
+      </div>
+      <div class="flex items-baseline flex-wrap gap-x-2 gap-y-0 min-w-0">
+        <h1 class="text-sm sm:text-base font-bold tracking-tight leading-tight text-white shrink-0">CapilaroMed</h1>
+        <span class="hidden sm:inline text-slate-500 font-light select-none">|</span>
+        <span class="text-xs sm:text-sm font-medium text-cyan-300/95 truncate">Dr Miguel Angel Apaza / Medicina interna - Reumatología</span>
+      </div>
+    </div>
+
+    <!-- Selector de fuente: Cámara en vivo vs Imagen -->
+    <div class="hidden md:flex items-center p-1 rounded-xl bg-slate-900 border border-slate-700/80 shrink-0">
+      <button id="btnSourceLive" type="button" class="source-btn flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition">
+        <span id="liveIndicator" class="hidden w-2 h-2 rounded-full bg-rose-500 live-dot"></span>
+        <span>🎥</span><span>En Vivo</span>
+      </button>
+      <button id="btnSourceImage" type="button" class="source-btn active flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition">
+        <span>🖼️</span><span>Imagen</span>
+      </button>
+    </div>
+
+    <!-- Acciones superiores -->
+    <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <label for="imageUpload" class="cursor-pointer flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 active:scale-95 text-xs sm:text-sm font-semibold text-white transition shadow">
+        <span>📤</span><span class="hidden sm:inline">Subir</span>
+        <input id="imageUpload" type="file" accept="image/*" class="hidden" />
+      </label>
+      <button id="btnExport" type="button" class="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-xs sm:text-sm font-semibold text-white transition shadow">
+        <span>💾</span><span class="hidden sm:inline">Guardar PNG</span>
+      </button>
+      <button id="btnTogglePanel" type="button" class="lg:hidden flex items-center justify-center p-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700" title="Mostrar panel">
+        <span>☰</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Área Principal -->
+  <div class="flex flex-1 min-h-0 relative overflow-hidden">
+    <!-- Visor -->
+    <main class="flex-1 flex flex-col min-w-0 min-h-0 bg-[#0b1120]">
+      <!-- Barra de herramientas -->
+      <div class="flex items-center justify-between gap-2 px-3 py-2 bg-[#1e293b]/95 border-b border-slate-800 overflow-x-auto shrink-0 z-20">
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button data-mode="pan" class="tool-btn active flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-700 bg-slate-900/70 text-xs sm:text-sm font-medium transition">
+            <span>✋</span><span>Mover</span>
+          </button>
+          <button data-mode="calibrate" class="tool-btn flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-700 bg-slate-900/70 text-xs sm:text-sm font-medium transition">
+            <span>📏</span><span>1. Calibrar</span>
+          </button>
+          <button data-mode="measure" class="tool-btn flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-700 bg-slate-900/70 text-xs sm:text-sm font-medium transition">
+            <span>📐</span><span>2. Medir µm</span>
+          </button>
+          <button data-mode="count" class="tool-btn flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-700 bg-slate-900/70 text-xs sm:text-sm font-medium transition">
+            <span>🔢</span><span>Contar/mm</span>
+          </button>
+          <button data-mode="gridmove" id="btnModeGridMove" class="tool-btn hidden flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-700 bg-slate-800 text-xs sm:text-sm font-medium transition">
+            <span>⊞</span><span>Mover Regla</span>
+          </button>
+          <button id="btnResetAllTop" type="button" class="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-800/70 bg-rose-950/60 hover:bg-rose-900/80 active:scale-95 text-xs sm:text-sm font-semibold text-rose-200 transition" title="Borrar calibración, mediciones y conteo">
+            <span>🗑️</span><span>Borrar todo</span>
+          </button>
+        </div>
+
+        <!-- Controles rápidos de cámara (visibles en modo En Vivo) -->
+        <div id="liveQuickBar" class="hidden items-center gap-1.5 shrink-0">
+          <button id="btnFreeze" type="button" class="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 active:scale-95 text-xs sm:text-sm font-semibold text-white transition shadow flex items-center gap-1.5">
+            <span id="freezeIcon">❄️</span><span id="freezeLabel">Congelar</span>
+          </button>
+        </div>
+
+        <!-- Controles de Zoom -->
+        <div class="flex items-center gap-1 shrink-0 bg-slate-900/90 p-1 rounded-xl border border-slate-700">
+          <button id="btnZoomOut" type="button" class="w-8 h-8 rounded-lg hover:bg-slate-700 active:scale-95 flex items-center justify-center text-base font-bold" title="Alejar">−</button>
+          <span id="zoomLabel" class="w-12 text-center text-xs font-mono text-slate-300">100%</span>
+          <button id="btnZoomIn" type="button" class="w-8 h-8 rounded-lg hover:bg-slate-700 active:scale-95 flex items-center justify-center text-base font-bold" title="Acercar">+</button>
+          <button id="btnZoomFit" type="button" class="px-2 h-8 rounded-lg hover:bg-slate-700 active:scale-95 text-xs font-medium text-cyan-400">Ajustar</button>
+        </div>
+      </div>
+
+      <!-- Contenedor del Video + Canvas -->
+      <div id="canvasWrapper" class="flex-1 relative overflow-hidden mode-pan bg-[#0f172a]">
+        <video id="videoEl" autoplay playsinline muted class="hidden"></video>
+        <canvas id="mainCanvas"></canvas>
+
+        <!-- Mensaje de ayuda flotante -->
+        <div id="hintBanner" class="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full bg-slate-900/90 border border-slate-700/80 text-xs text-slate-200 shadow-lg backdrop-blur-sm text-center max-w-[92%] z-20">
+          Arrastra para mover la imagen · Pellizca o usa +/− para hacer zoom.
+        </div>
+
+        <!-- Badge estado en vivo / congelado -->
+        <div id="streamBadge" class="hidden pointer-events-none absolute top-3 left-3 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/90 border border-slate-700 text-[11px] font-bold uppercase tracking-wider z-20">
+          <span id="streamBadgeDot" class="w-2 h-2 rounded-full bg-rose-500 live-dot"></span>
+          <span id="streamBadgeText" class="text-rose-400">En Vivo</span>
+        </div>
+
+        <!-- Indicador de vista bloqueada en modos de medición -->
+        <div id="lockBadge" class="hidden pointer-events-none absolute top-3 right-3 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/90 border border-cyan-500/40 text-[11px] font-semibold text-cyan-300 z-20">
+          <span>🔒</span><span>Vista fija</span>
+        </div>
+
+        <!-- Barra inferior rápida de densidad -->
+        <div id="densityBar" class="hidden absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-3 px-4 py-2 rounded-2xl bg-slate-900/95 border border-slate-700 shadow-xl backdrop-blur-sm text-xs sm:text-sm z-20">
+          <span class="font-semibold text-slate-200">Densidad: <span id="densityCount" class="text-cyan-400 font-bold">0</span> cap/mm</span>
+          <span id="densityTag" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-300">—</span>
+        </div>
+      </div>
+    </main>
+
+    <!-- Panel Lateral Derecho -->
+    <aside id="sidePanel" class="w-80 max-w-[92vw] bg-[#1e293b] border-l border-slate-700/80 flex flex-col shrink-0 z-30 absolute lg:relative right-0 top-0 bottom-0 translate-x-full lg:translate-x-0 transition-transform duration-200 shadow-2xl lg:shadow-none">
+
+      <div class="flex items-center justify-between px-4 py-3 border-b border-slate-700/80 lg:hidden">
+        <span class="text-sm font-bold text-white">Panel de Control</span>
+        <button id="btnClosePanel" class="p-1.5 rounded-lg bg-slate-800 text-slate-300">✕</button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-3.5 space-y-3.5">
+
+        <!-- Sección: Cámara USB / En Vivo -->
+        <section id="cameraSection" class="p-3.5 rounded-2xl bg-[#0f172a]/70 border border-slate-700/80 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-rose-400">Cámara USB / En Vivo</h3>
+            <span id="camStatusMini" class="text-[11px] text-slate-400">Apagada</span>
+          </div>
+
+          <select id="cameraSelect" class="w-full px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-cyan-500">
+            <option value="">Pulsa "Detectar" o "Iniciar"</option>
+          </select>
+
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btnStartCam" type="button" class="py-2 px-2 rounded-xl bg-rose-600 hover:bg-rose-500 active:scale-95 text-xs font-semibold text-white transition">
+              Iniciar cámara
+            </button>
+            <button id="btnStopCam" type="button" disabled class="py-2 px-2 rounded-xl bg-slate-700 disabled:opacity-40 hover:bg-slate-600 active:scale-95 text-xs font-medium text-slate-200 transition">
+              Detener
+            </button>
+          </div>
+
+          <button id="btnRefreshCams" type="button" class="w-full py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-medium text-slate-300 transition">
+            ↻ Detectar dispositivos USB
+          </button>
+
+          <div id="httpsNotice" class="hidden p-2.5 rounded-xl bg-amber-950/50 border border-amber-700/50 text-[11px] text-amber-200 leading-relaxed">
+            <strong>Nota Android:</strong> El acceso a cámara USB requiere abrirse bajo <code>https://</code>, <code>localhost</code> o en este <b>Preview</b>. Si lo abres como archivo local (<code>file://</code>), usa el modo <b>Imagen</b>.
+          </div>
+        </section>
+
+        <!-- Sección 1: Calibración -->
+        <section class="p-3.5 rounded-2xl bg-[#0f172a]/70 border border-slate-700/80 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-cyan-400">Paso 1 · Calibración</h3>
+            <span id="pxPerMmLabel" class="text-[11px] font-mono text-slate-400">-- px/mm</span>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <input id="calibValue" type="number" step="any" min="0.01" value="1" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm font-semibold text-white focus:outline-none focus:border-cyan-500" />
+            <select id="calibUnit" class="px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm font-medium text-slate-200 focus:outline-none focus:border-cyan-500">
+              <option value="mm" selected>mm</option>
+              <option value="um">µm</option>
+            </select>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btnSaveCalib" type="button" class="py-2 px-2 rounded-xl bg-sky-600 hover:bg-sky-500 active:scale-95 text-xs font-semibold text-white transition">
+              Guardar calib.
+            </button>
+            <button id="btnLoadCalib" type="button" class="py-2 px-2 rounded-xl bg-slate-700 hover:bg-slate-600 active:scale-95 text-xs font-medium text-slate-200 transition">
+              Cargar guardada
+            </button>
+          </div>
+          <button id="btnResetCalib" type="button" class="w-full py-1.5 rounded-lg bg-rose-950/50 hover:bg-rose-900/70 border border-rose-800/60 text-xs font-medium text-rose-300 transition">
+            Borrar calibración y mediciones
+          </button>
+          <p id="savedCalibInfo" class="text-[11px] text-slate-400 hidden"></p>
+        </section>
+
+        <!-- Sección 2: Regla / Cuadrícula 1 mm -->
+        <section class="p-3.5 rounded-2xl bg-[#0f172a]/70 border border-slate-700/80 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-teal-400">Regla / Cuadrícula 1 mm</h3>
+            <label class="relative inline-flex items-center cursor-pointer">
+              <input id="toggleGrid" type="checkbox" class="sr-only peer" />
+              <div class="w-10 h-5 bg-slate-700 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-teal-500"></div>
+            </label>
+          </div>
+
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-300">Subdivisiones:</span>
+            <select id="gridSubdiv" class="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-200">
+              <option value="0">Solo 1 mm</option>
+              <option value="100" selected>Cada 100 µm</option>
+              <option value="50">Cada 50 µm</option>
+            </select>
+          </div>
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-300">Opacidad:</span>
+            <input id="gridOpacity" type="range" min="15" max="95" value="65" class="w-28 accent-teal-500" />
+          </div>
+          <button id="btnCenterGrid" type="button" class="w-full py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-medium text-slate-200 transition">
+            Centrar regla en pantalla
+          </button>
+        </section>
+
+        <!-- Sección 3: Leyenda clínica -->
+        <section class="p-3 rounded-2xl bg-[#0f172a]/50 border border-slate-700/60 space-y-1.5 text-[11px]">
+          <h3 class="font-bold uppercase tracking-wider text-slate-400 mb-1">Criterios de Diámetro Apical</h3>
+          <div class="flex items-center justify-between">
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span> Normal</span>
+            <span class="font-mono text-slate-300">&lt; 20 µm</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> Dilatado</span>
+            <span class="font-mono text-slate-300">20 – 49.9 µm</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> Megacapilar</span>
+            <span class="font-mono text-slate-300">≥ 50 µm</span>
+          </div>
+        </section>
+
+        <!-- Sección 4: Historial de mediciones -->
+        <section class="space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300">Mediciones (<span id="measureCount">0</span>)</h3>
+            <div class="flex items-center gap-1.5">
+              <button id="btnUndo" type="button" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-medium text-slate-300">Deshacer</button>
+              <button id="btnClearAll" type="button" class="px-2 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900 border border-rose-800/70 text-[11px] font-medium text-rose-300">Limpiar</button>
+            </div>
+          </div>
+
+          <div id="measurementsList" class="space-y-1.5">
+            <p class="text-xs text-slate-500 italic py-3 text-center">Aún no hay mediciones.</p>
+          </div>
+
+          <button id="btnLoadSample" type="button" class="w-full mt-2 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-teal-300 transition">
+            Cargar imagen de ejemplo
+          </button>
+        </section>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 px-4 py-2.5 rounded-xl bg-slate-800 border border-slate-600 text-xs sm:text-sm font-medium text-white shadow-2xl z-50 toast-enter"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_KEY = 'capilaromed_calib_v1';
+
+      const state = {
+        source: 'image', // 'image' | 'live'
+        mode: 'pan',     // 'pan' | 'calibrate' | 'measure' | 'count' | 'gridmove'
+        image: null,
+        imageName: 'capilaroscopia',
+        // Cámara en vivo WebRTC
+        stream: null,
+        isFrozen: false,
+        frozenCanvas: null,
+        rafId: null,
+        // Transformación exacta de vista (en píxeles internos del canvas)
+        zoom: 1,
+        panX: 0,
+        panY: 0,
+        // Calibración
+        pxPerMm: null,
+        calibLine: null,
+        // Mediciones y conteo
+        measurements: [],
+        markers: [],
+        // Cuadrícula 1 mm
+        gridEnabled: false,
+        gridSubdivUm: 100,
+        gridOpacity: 0.65,
+        gridOriginX: 200,
+        gridOriginY: 160,
+        // Punteros y mira de precisión
+        pointers: new Map(),
+        hoverWorld: null,
+        isDragging: false,
+        dragStartCanvas: null,
+        dragStartPan: null,
+        dragStartGrid: null,
+        activeLine: null,
+        pinchStartDist: null,
+        pinchStartZoom: null,
+        pinchMidCanvas: null,
+        nextId: 1
+      };
+
+      // DOM
+      const videoEl = document.getElementById('videoEl');
+      const canvas = document.getElementById('mainCanvas');
+      const ctx = canvas.getContext('2d');
+      const canvasWrapper = document.getElementById('canvasWrapper');
+      const hintBanner = document.getElementById('hintBanner');
+      const lockBadge = document.getElementById('lockBadge');
+      const zoomLabel = document.getElementById('zoomLabel');
+      const pxPerMmLabel = document.getElementById('pxPerMmLabel');
+      const calibValueInput = document.getElementById('calibValue');
+      const calibUnitSelect = document.getElementById('calibUnit');
+      const savedCalibInfo = document.getElementById('savedCalibInfo');
+      const toggleGrid = document.getElementById('toggleGrid');
+      const gridSubdiv = document.getElementById('gridSubdiv');
+      const gridOpacity = document.getElementById('gridOpacity');
+      const btnModeGridMove = document.getElementById('btnModeGridMove');
+      const measurementsList = document.getElementById('measurementsList');
+      const measureCount = document.getElementById('measureCount');
+      const densityBar = document.getElementById('densityBar');
+      const densityCount = document.getElementById('densityCount');
+      const densityTag = document.getElementById('densityTag');
+      const sidePanel = document.getElementById('sidePanel');
+      const toastEl = document.getElementById('toast');
+
+      const btnSourceLive = document.getElementById('btnSourceLive');
+      const btnSourceImage = document.getElementById('btnSourceImage');
+      const liveIndicator = document.getElementById('liveIndicator');
+      const liveQuickBar = document.getElementById('liveQuickBar');
+      const btnFreeze = document.getElementById('btnFreeze');
+      const freezeIcon = document.getElementById('freezeIcon');
+      const freezeLabel = document.getElementById('freezeLabel');
+      const streamBadge = document.getElementById('streamBadge');
+      const streamBadgeDot = document.getElementById('streamBadgeDot');
+      const streamBadgeText = document.getElementById('streamBadgeText');
+      const cameraSelect = document.getElementById('cameraSelect');
+      const btnStartCam = document.getElementById('btnStartCam');
+      const btnStopCam = document.getElementById('btnStopCam');
+      const btnRefreshCams = document.getElementById('btnRefreshCams');
+      const camStatusMini = document.getElementById('camStatusMini');
+      const httpsNotice = document.getElementById('httpsNotice');
+
+      let toastTimer = null;
+
+      function showToast(msg, duration = 2600) {
+        toastEl.textContent = msg;
+        toastEl.classList.remove('hidden');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.add('hidden'), duration);
+      }
+
+      if (!window.isSecureContext) {
+        httpsNotice.classList.remove('hidden');
+      }
+
+      function classifyDiameter(um) {
+        if (um < 20) return { label: 'Normal', color: '#34d399', bg: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' };
+        if (um < 50) return { label: 'Dilatado', color: '#fbbf24', bg: 'bg-amber-500/20 text-amber-300 border-amber-500/40' };
+        return { label: 'Megacapilar', color: '#fb7185', bg: 'bg-rose-500/20 text-rose-300 border-rose-500/40' };
+      }
+
+      function dist(x1, y1, x2, y2) {
+        return Math.hypot(x2 - x1, y2 - y1);
+      }
+
+      // ============================================================
+      // Coordenadas exactas 1:1 (pantalla -> canvas -> mundo/imagen)
+      // ============================================================
+      function getCanvasCoords(clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        return {
+          x: (clientX - rect.left) * scaleX,
+          y: (clientY - rect.top) * scaleY
+        };
+      }
+
+      function getWorldCoords(clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        const canvasX = (clientX - rect.left) * scaleX;
+        const canvasY = (clientY - rect.top) * scaleY;
+        const worldX = (canvasX - state.panX) / state.zoom;
+        const worldY = (canvasY - state.panY) / state.zoom;
+        return { x: worldX, y: worldY, canvasX, canvasY };
+      }
+
+      function getActiveFrame() {
+        if (state.source === 'live') {
+          if (state.isFrozen && state.frozenCanvas) {
+            return { el: state.frozenCanvas, w: state.frozenCanvas.width, h: state.frozenCanvas.height };
+          }
+          if (state.stream && videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
+            return { el: videoEl, w: videoEl.videoWidth, h: videoEl.videoHeight };
+          }
+          return null;
+        }
+        if (state.image) {
+          return { el: state.image, w: state.image.width, h: state.image.height };
+        }
+        return null;
+      }
+
+      // Dimensionar el buffer interno exactamente igual al tamaño CSS visible
+      function resizeCanvas() {
+        const rect = canvasWrapper.getBoundingClientRect();
+        const w = Math.max(1, Math.round(rect.width));
+        const h = Math.max(1, Math.round(rect.height));
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+          canvas.style.width = w + 'px';
+          canvas.style.height = h + 'px';
+        }
+        render();
+      }
+
+      function fitToView() {
+        const frame = getActiveFrame();
+        if (!frame) return;
+        const cw = canvas.width;
+        const ch = canvas.height;
+        if (cw <= 0 || ch <= 0) return;
+        const pad = 16;
+        const sx = (cw - pad * 2) / frame.w;
+        const sy = (ch - pad * 2) / frame.h;
+        state.zoom = Math.max(0.05, Math.min(sx, sy));
+        state.panX = (cw - frame.w * state.zoom) / 2;
+        state.panY = (ch - frame.h * state.zoom) / 2;
+        zoomLabel.textContent = Math.round(state.zoom * 100) + '%';
+        render();
+      }
+
+      // ============================================================
+      // WebRTC Cámara USB / Capilaroscopio en Vivo
+      // ============================================================
+      async function listCameras() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+          showToast('Tu navegador no soporta listar cámaras.');
+          return;
+        }
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const videoDevices = devices.filter(d => d.kind === 'videoinput');
+          const prev = cameraSelect.value;
+          cameraSelect.innerHTML = '';
+          if (videoDevices.length === 0) {
+            cameraSelect.innerHTML = '<option value="">No se detectaron cámaras</option>';
+            return;
+          }
+          videoDevices.forEach((dev, i) => {
+            const opt = document.createElement('option');
+            opt.value = dev.deviceId;
+            opt.textContent = dev.label || `Cámara ${i + 1} (USB / Integrada)`;
+            cameraSelect.appendChild(opt);
+          });
+          if (prev && videoDevices.some(d => d.deviceId === prev)) {
+            cameraSelect.value = prev;
+          }
+        } catch (err) {
+          showToast('No se pudieron listar los dispositivos de video.');
+        }
+      }
+
+      async function startCamera() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          httpsNotice.classList.remove('hidden');
+          showToast('Cámara no disponible aquí. Abre con HTTPS o usa Imagen.');
+          return;
+        }
+        stopCamera(false);
+        const deviceId = cameraSelect.value;
+        const constraints = {
+          audio: false,
+          video: deviceId
+            ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+            : { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }
+        };
+
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia(constraints);
+          state.stream = stream;
+          state.isFrozen = false;
+          state.frozenCanvas = null;
+          videoEl.srcObject = stream;
+          await videoEl.play();
+
+          setSource('live');
+          await listCameras();
+
+          btnStartCam.textContent = 'Reiniciar';
+          btnStopCam.disabled = false;
+          camStatusMini.textContent = 'Activa';
+          camStatusMini.className = 'text-[11px] text-emerald-400 font-semibold';
+          liveIndicator.classList.remove('hidden');
+          updateFreezeUI();
+
+          setTimeout(() => fitToView(), 120);
+          startLiveLoop();
+          showToast('Cámara en vivo conectada. Puedes activar la Regla de 1 mm o Congelar.');
+        } catch (err) {
+          httpsNotice.classList.remove('hidden');
+          showToast('No se pudo abrir la cámara USB. Revisa permisos o conexión OTG.');
+        }
+      }
+
+      function stopCamera(switchHint = true) {
+        if (state.rafId) {
+          cancelAnimationFrame(state.rafId);
+          state.rafId = null;
+        }
+        if (state.stream) {
+          state.stream.getTracks().forEach(t => t.stop());
+          state.stream = null;
+        }
+        videoEl.srcObject = null;
+        state.isFrozen = false;
+        btnStartCam.textContent = 'Iniciar cámara';
+        btnStopCam.disabled = true;
+        camStatusMini.textContent = 'Apagada';
+        camStatusMini.className = 'text-[11px] text-slate-400';
+        liveIndicator.classList.add('hidden');
+        streamBadge.classList.add('hidden');
+        if (switchHint) showToast('Cámara detenida.');
+        render();
+      }
+
+      function startLiveLoop() {
+        if (state.rafId) cancelAnimationFrame(state.rafId);
+        function loop() {
+          if (state.source === 'live' && state.stream && !state.isFrozen) {
+            render();
+          }
+          if (state.stream) {
+            state.rafId = requestAnimationFrame(loop);
+          }
+        }
+        state.rafId = requestAnimationFrame(loop);
+      }
+
+      function toggleFreeze() {
+        if (!state.stream) return;
+        if (!state.isFrozen) {
+          const fc = document.createElement('canvas');
+          fc.width = videoEl.videoWidth || 1280;
+          fc.height = videoEl.videoHeight || 720;
+          fc.getContext('2d').drawImage(videoEl, 0, 0, fc.width, fc.height);
+          state.frozenCanvas = fc;
+          state.isFrozen = true;
+          showToast('Fotograma congelado. Mide con total estabilidad.');
+        } else {
+          state.isFrozen = false;
+          state.frozenCanvas = null;
+          showToast('Video reanudado en vivo.');
+        }
+        updateFreezeUI();
+        render();
+      }
+
+      function updateFreezeUI() {
+        if (state.source === 'live' && state.stream) {
+          streamBadge.classList.remove('hidden');
+          if (state.isFrozen) {
+            freezeIcon.textContent = '▶️';
+            freezeLabel.textContent = 'Reanudar';
+            btnFreeze.className = 'px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-xs sm:text-sm font-semibold text-white transition shadow flex items-center gap-1.5';
+            streamBadgeDot.className = 'w-2 h-2 rounded-full bg-sky-400';
+            streamBadgeText.textContent = 'Congelado';
+            streamBadgeText.className = 'text-sky-300';
+          } else {
+            freezeIcon.textContent = '❄️';
+            freezeLabel.textContent = 'Congelar';
+            btnFreeze.className = 'px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 active:scale-95 text-xs sm:text-sm font-semibold text-white transition shadow flex items-center gap-1.5';
+            streamBadgeDot.className = 'w-2 h-2 rounded-full bg-rose-500 live-dot';
+            streamBadgeText.textContent = 'En Vivo';
+            streamBadgeText.className = 'text-rose-400';
+          }
+        } else {
+          streamBadge.classList.add('hidden');
+        }
+      }
+
+      function setSource(src) {
+        state.source = src;
+        btnSourceLive.classList.toggle('active', src === 'live');
+        btnSourceImage.classList.toggle('active', src === 'image');
+        liveQuickBar.classList.toggle('hidden', src !== 'live');
+        liveQuickBar.classList.toggle('flex', src === 'live');
+        updateFreezeUI();
+        if (src === 'live' && !state.stream) {
+          hintBanner.textContent = 'Pulsa "Iniciar cámara" en el panel derecho para conectar tu capilaroscopio USB.';
+        } else if (src === 'image') {
+          hintBanner.textContent = modeHints[state.mode] || '';
+        }
+        fitToView();
+      }
+
+      // ============================================================
+      // Calibración y localStorage
+      // ============================================================
+      function updateCalibUI() {
+        pxPerMmLabel.textContent = state.pxPerMm ? `${state.pxPerMm.toFixed(1)} px/mm` : '-- px/mm';
+      }
+
+      function getCalibLengthMm() {
+        const val = parseFloat(calibValueInput.value);
+        if (!val || val <= 0) return 1;
+        return calibUnitSelect.value === 'um' ? val / 1000 : val;
+      }
+
+      function applyCalibrationFromLine() {
+        if (!state.calibLine) return;
+        const pxDist = dist(state.calibLine.x1, state.calibLine.y1, state.calibLine.x2, state.calibLine.y2);
+        if (pxDist < 3) return;
+        state.pxPerMm = pxDist / getCalibLengthMm();
+        updateCalibUI();
+        recalcMeasurements();
+        render();
+      }
+
+      function recalcMeasurements() {
+        if (!state.pxPerMm) return;
+        state.measurements.forEach(m => {
+          m.um = (dist(m.x1, m.y1, m.x2, m.y2) / state.pxPerMm) * 1000;
+          const cls = classifyDiameter(m.um);
+          m.label = cls.label;
+          m.color = cls.color;
+          m.bg = cls.bg;
+        });
+        renderMeasurementsList();
+      }
+
+      function saveCalibration() {
+        if (!state.pxPerMm) {
+          showToast('Primero realiza una calibración trazando una línea en la imagen o video.');
+          return;
+        }
+        try {
+          const payload = { pxPerMm: state.pxPerMm, savedAt: new Date().toLocaleString('es-MX') };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+          savedCalibInfo.textContent = `Guardada: ${state.pxPerMm.toFixed(1)} px/mm (${payload.savedAt})`;
+          savedCalibInfo.classList.remove('hidden');
+          showToast('Calibración guardada en esta tablet.');
+        } catch (err) {
+          showToast('No se pudo guardar la calibración.');
+        }
+      }
+
+      function loadCalibration(silent = false) {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) {
+            if (!silent) showToast('No hay ninguna calibración guardada aún.');
+            return;
+          }
+          const data = JSON.parse(raw);
+          if (data && data.pxPerMm > 0) {
+            state.pxPerMm = data.pxPerMm;
+            updateCalibUI();
+            recalcMeasurements();
+            savedCalibInfo.textContent = `Guardada: ${data.pxPerMm.toFixed(1)} px/mm (${data.savedAt || ''})`;
+            savedCalibInfo.classList.remove('hidden');
+            render();
+            if (!silent) showToast(`Calibración cargada: ${data.pxPerMm.toFixed(1)} px/mm`);
+          }
+        } catch (err) {
+          if (!silent) showToast('Error al leer la calibración guardada.');
+        }
+      }
+
+      // ============================================================
+      // Modos de Interacción (Vista fija fuera de 'Mover')
+      // ============================================================
+      const modeHints = {
+        pan: 'Arrastra para mover · Pellizca o usa +/− para hacer zoom.',
+        calibrate: 'Paso 1 (vista fija): Traza una línea sobre una distancia conocida (ej. 1 mm).',
+        measure: 'Paso 2 (vista fija): Traza de borde a borde del capilar para medir diámetro en µm.',
+        count: 'Vista fija: Toca sobre cada capilar para numerarlo y calcular densidad (cap/mm).',
+        gridmove: 'Arrastra para mover la regla/cuadrícula de 1 mm sobre el lecho ungueal.'
+      };
+
+      function setMode(mode) {
+        if ((mode === 'measure' || mode === 'gridmove') && !state.pxPerMm) {
+          showToast('Primero calibra (Paso 1) o carga tu calibración guardada.');
+          mode = 'calibrate';
+        }
+        state.mode = mode;
+        state.activeLine = null;
+        canvasWrapper.classList.toggle('mode-pan', mode === 'pan' || mode === 'gridmove');
+        const isLocked = mode === 'calibrate' || mode === 'measure' || mode === 'count';
+        lockBadge.classList.toggle('hidden', !isLocked);
+        document.querySelectorAll('.tool-btn').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.mode === mode);
+        });
+        hintBanner.textContent = modeHints[mode] || '';
+        render();
+      }
+
+      // ============================================================
+      // Imagen de Ejemplo
+      // ============================================================
+      function loadSampleImage() {
+        const off = document.createElement('canvas');
+        off.width = 1280;
+        off.height = 800;
+        const c = off.getContext('2d');
+
+        const bgGrad = c.createRadialGradient(640, 420, 80, 640, 420, 760);
+        bgGrad.addColorStop(0, '#5e2c35');
+        bgGrad.addColorStop(0.6, '#3f1c24');
+        bgGrad.addColorStop(1, '#241016');
+        c.fillStyle = bgGrad;
+        c.fillRect(0, 0, 1280, 800);
+
+        const cutGrad = c.createLinearGradient(0, 0, 0, 260);
+        cutGrad.addColorStop(0, '#c89a9e');
+        cutGrad.addColorStop(0.7, 'rgba(180,120,128,0.45)');
+        cutGrad.addColorStop(1, 'rgba(180,120,128,0)');
+        c.fillStyle = cutGrad;
+        c.fillRect(0, 0, 1280, 260);
+
+        const pxPerMmSample = 400;
+        const caps = [
+          { x: 180, y: 290, w: 7, h: 170 }, { x: 270, y: 310, w: 6, h: 155 },
+          { x: 365, y: 280, w: 13, h: 185 }, { x: 470, y: 300, w: 7, h: 165 },
+          { x: 560, y: 285, w: 6.5, h: 175 }, { x: 660, y: 270, w: 26, h: 210 },
+          { x: 785, y: 295, w: 7, h: 160 }, { x: 875, y: 285, w: 14, h: 190 },
+          { x: 975, y: 305, w: 6.5, h: 150 }, { x: 1070, y: 290, w: 7.5, h: 170 }
+        ];
+        caps.forEach(cap => {
+          c.save();
+          c.lineCap = 'round'; c.lineJoin = 'round';
+          c.strokeStyle = 'rgba(20,0,5,0.45)';
+          c.lineWidth = cap.w + 6;
+          c.beginPath();
+          c.moveTo(cap.x - cap.w * 0.9, cap.y + cap.h);
+          c.lineTo(cap.x - cap.w * 0.6, cap.y + cap.w);
+          c.arc(cap.x, cap.y + cap.w, cap.w * 0.6, Math.PI, 0, false);
+          c.lineTo(cap.x + cap.w * 0.9, cap.y + cap.h);
+          c.stroke();
+
+          c.strokeStyle = '#d11d38';
+          c.lineWidth = cap.w;
+          c.stroke();
+          c.restore();
+        });
+
+        const rx = 440, ry = 690;
+        c.strokeStyle = '#f8fafc'; c.lineWidth = 4;
+        c.beginPath(); c.moveTo(rx, ry); c.lineTo(rx + pxPerMmSample, ry); c.stroke();
+        for (let i = 0; i <= 10; i++) {
+          const tx = rx + (pxPerMmSample / 10) * i;
+          c.lineWidth = (i === 0 || i === 10) ? 4 : 2;
+          c.beginPath(); c.moveTo(tx, ry - ((i === 0 || i === 10) ? 22 : 12)); c.lineTo(tx, ry + 4); c.stroke();
+        }
+        c.fillStyle = '#f8fafc'; c.font = 'bold 22px Inter, sans-serif'; c.textAlign = 'center';
+        c.fillText('Referencia: 1 mm (1000 µm)', rx + pxPerMmSample / 2, ry + 36);
+
+        const img = new Image();
+        img.onload = () => {
+          state.image = img;
+          state.imageName = 'ejemplo_capilaroscopia';
+          state.measurements = [];
+          state.markers = [];
+          state.calibLine = { x1: rx, y1: ry, x2: rx + pxPerMmSample, y2: ry };
+          state.pxPerMm = pxPerMmSample;
+          state.gridOriginX = 240;
+          state.gridOriginY = 180;
+          calibValueInput.value = '1';
+          calibUnitSelect.value = 'mm';
+          updateCalibUI();
+          renderMeasurementsList();
+          updateDensityUI();
+          setSource('image');
+        };
+        img.src = off.toDataURL('image/png');
+      }
+
+      // ============================================================
+      // Renderizado sin ghosting + retícula de precisión
+      // ============================================================
+      function drawAnnotations(targetCtx, frameW, frameH, forExport = false) {
+        const invScale = forExport ? 1 : 1 / state.zoom;
+
+        // Cuadrícula 1 mm
+        if (state.gridEnabled && state.pxPerMm) {
+          const stepMm = state.pxPerMm;
+          const ox = state.gridOriginX;
+          const oy = state.gridOriginY;
+          targetCtx.save();
+          if (state.gridSubdivUm > 0) {
+            const subPx = (state.gridSubdivUm / 1000) * stepMm;
+            targetCtx.strokeStyle = `rgba(45, 212, 191, ${state.gridOpacity * 0.35})`;
+            targetCtx.lineWidth = Math.max(0.5, 1 * invScale);
+            targetCtx.beginPath();
+            for (let x = ox - Math.ceil(ox / subPx) * subPx; x <= frameW; x += subPx) {
+              if (x < 0) continue;
+              targetCtx.moveTo(x, 0); targetCtx.lineTo(x, frameH);
+            }
+            for (let y = oy - Math.ceil(oy / subPx) * subPx; y <= frameH; y += subPx) {
+              if (y < 0) continue;
+              targetCtx.moveTo(0, y); targetCtx.lineTo(frameW, y);
+            }
+            targetCtx.stroke();
+          }
+
+          targetCtx.strokeStyle = `rgba(45, 212, 191, ${state.gridOpacity})`;
+          targetCtx.lineWidth = Math.max(1, 2 * invScale);
+          targetCtx.beginPath();
+          for (let x = ox - Math.ceil(ox / stepMm) * stepMm; x <= frameW; x += stepMm) {
+            if (x < 0) continue;
+            targetCtx.moveTo(x, 0); targetCtx.lineTo(x, frameH);
+          }
+          for (let y = oy - Math.ceil(oy / stepMm) * stepMm; y <= frameH; y += stepMm) {
+            if (y < 0) continue;
+            targetCtx.moveTo(0, y); targetCtx.lineTo(frameW, y);
+          }
+          targetCtx.stroke();
+
+          targetCtx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+          targetCtx.fillRect(ox + 4 * invScale, oy + 4 * invScale, 54 * invScale, 20 * invScale);
+          targetCtx.fillStyle = '#2dd4bf';
+          targetCtx.font = `bold ${11 * invScale}px Inter, sans-serif`;
+          targetCtx.textAlign = 'left'; targetCtx.textBaseline = 'middle';
+          targetCtx.fillText('1 mm', ox + 10 * invScale, oy + 14 * invScale);
+          targetCtx.restore();
+        }
+
+        // Línea de calibración
+        if (state.calibLine && (!forExport || state.mode === 'calibrate')) {
+          const { x1, y1, x2, y2 } = state.calibLine;
+          targetCtx.save();
+          targetCtx.strokeStyle = '#38bdf8';
+          targetCtx.lineWidth = 2.5 * invScale;
+          targetCtx.setLineDash([6 * invScale, 4 * invScale]);
+          targetCtx.beginPath(); targetCtx.moveTo(x1, y1); targetCtx.lineTo(x2, y2); targetCtx.stroke();
+          targetCtx.setLineDash([]);
+          drawEndpoint(targetCtx, x1, y1, '#38bdf8', invScale);
+          drawEndpoint(targetCtx, x2, y2, '#38bdf8', invScale);
+          drawPillLabel(targetCtx, (x1 + x2) / 2, (y1 + y2) / 2 - 14 * invScale, `Calib: ${calibValueInput.value} ${calibUnitSelect.value}`, '#38bdf8', invScale);
+          targetCtx.restore();
+        }
+
+        // Mediciones guardadas
+        state.measurements.forEach(m => {
+          targetCtx.save();
+          targetCtx.strokeStyle = m.color;
+          targetCtx.lineWidth = 2.5 * invScale;
+          targetCtx.beginPath(); targetCtx.moveTo(m.x1, m.y1); targetCtx.lineTo(m.x2, m.y2); targetCtx.stroke();
+          drawEndpoint(targetCtx, m.x1, m.y1, m.color, invScale);
+          drawEndpoint(targetCtx, m.x2, m.y2, m.color, invScale);
+          drawPillLabel(targetCtx, (m.x1 + m.x2) / 2, (m.y1 + m.y2) / 2 - 16 * invScale, `${m.um.toFixed(1)} µm`, m.color, invScale);
+          targetCtx.restore();
+        });
+
+        // Línea activa en trazado
+        if (state.activeLine && !forExport) {
+          const { x1, y1, x2, y2 } = state.activeLine;
+          const isCalib = state.mode === 'calibrate';
+          const color = isCalib ? '#38bdf8' : '#f472b6';
+          targetCtx.save();
+          targetCtx.strokeStyle = color;
+          targetCtx.lineWidth = 2.5 * invScale;
+          targetCtx.beginPath(); targetCtx.moveTo(x1, y1); targetCtx.lineTo(x2, y2); targetCtx.stroke();
+          drawEndpoint(targetCtx, x1, y1, color, invScale);
+          drawEndpoint(targetCtx, x2, y2, color, invScale);
+          if (!isCalib && state.pxPerMm) {
+            const um = (dist(x1, y1, x2, y2) / state.pxPerMm) * 1000;
+            const cls = classifyDiameter(um);
+            drawPillLabel(targetCtx, (x1 + x2) / 2, (y1 + y2) / 2 - 18 * invScale, `${um.toFixed(1)} µm (${cls.label})`, cls.color, invScale);
+          }
+          targetCtx.restore();
+        }
+
+        // Marcadores de conteo
+        state.markers.forEach((mk, idx) => {
+          const r = 11 * invScale;
+          targetCtx.save();
+          targetCtx.fillStyle = '#0ea5e9';
+          targetCtx.strokeStyle = '#ffffff';
+          targetCtx.lineWidth = 2 * invScale;
+          targetCtx.beginPath(); targetCtx.arc(mk.x, mk.y, r, 0, Math.PI * 2); targetCtx.fill(); targetCtx.stroke();
+          targetCtx.fillStyle = '#ffffff';
+          targetCtx.font = `bold ${11 * invScale}px Inter, sans-serif`;
+          targetCtx.textAlign = 'center'; targetCtx.textBaseline = 'middle';
+          targetCtx.fillText(String(idx + 1), mk.x, mk.y + 0.5 * invScale);
+          targetCtx.restore();
+        });
+
+        // Mira / retícula de precisión en la posición exacta del puntero (Calibrar / Medir)
+        if (!forExport && state.hoverWorld && (state.mode === 'calibrate' || state.mode === 'measure')) {
+          const hx = state.hoverWorld.x;
+          const hy = state.hoverWorld.y;
+          const r = 14 * invScale;
+          targetCtx.save();
+          targetCtx.strokeStyle = state.mode === 'calibrate' ? '#38bdf8' : '#22d3ee';
+          targetCtx.lineWidth = 1.5 * invScale;
+          targetCtx.beginPath();
+          targetCtx.moveTo(hx - r, hy); targetCtx.lineTo(hx + r, hy);
+          targetCtx.moveTo(hx, hy - r); targetCtx.lineTo(hx, hy + r);
+          targetCtx.stroke();
+          targetCtx.beginPath();
+          targetCtx.arc(hx, hy, 3 * invScale, 0, Math.PI * 2);
+          targetCtx.fillStyle = state.mode === 'calibrate' ? '#38bdf8' : '#22d3ee';
+          targetCtx.fill();
+          targetCtx.restore();
+        }
+      }
+
+      function drawEndpoint(targetCtx, x, y, color, invScale) {
+        targetCtx.fillStyle = '#0f172a';
+        targetCtx.strokeStyle = color;
+        targetCtx.lineWidth = 2 * invScale;
+        targetCtx.beginPath(); targetCtx.arc(x, y, 4.5 * invScale, 0, Math.PI * 2); targetCtx.fill(); targetCtx.stroke();
+      }
+
+      function drawPillLabel(targetCtx, x, y, text, color, invScale) {
+        targetCtx.font = `bold ${12 * invScale}px Inter, sans-serif`;
+        const w = targetCtx.measureText(text).width + 14 * invScale;
+        const h = 20 * invScale;
+        targetCtx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+        targetCtx.strokeStyle = color;
+        targetCtx.lineWidth = 1.5 * invScale;
+        targetCtx.beginPath();
+        if (targetCtx.roundRect) targetCtx.roundRect(x - w / 2, y - h / 2, w, h, 6 * invScale);
+        else targetCtx.rect(x - w / 2, y - h / 2, w, h);
+        targetCtx.fill(); targetCtx.stroke();
+        targetCtx.fillStyle = color;
+        targetCtx.textAlign = 'center'; targetCtx.textBaseline = 'middle';
+        targetCtx.fillText(text, x, y + 0.5 * invScale);
+      }
+
+      function render() {
+        const viewW = canvas.width;
+        const viewH = canvas.height;
+        if (viewW <= 0 || viewH <= 0) return;
+
+        // Reset transform and clear EVERY pixel to prevent smearing/ghosting trails
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, viewW, viewH);
+
+        ctx.fillStyle = '#0b1120';
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        const frame = getActiveFrame();
+        if (!frame) return;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, viewW, viewH);
+        ctx.clip();
+
+        ctx.translate(state.panX, state.panY);
+        ctx.scale(state.zoom, state.zoom);
+        ctx.drawImage(frame.el, 0, 0, frame.w, frame.h);
+        drawAnnotations(ctx, frame.w, frame.h, false);
+        ctx.restore();
+      }
+
+      // ============================================================
+      // Lista y Densidad
+      // ============================================================
+      function renderMeasurementsList() {
+        measureCount.textContent = String(state.measurements.length);
+        if (state.measurements.length === 0) {
+          measurementsList.innerHTML = '<p class="text-xs text-slate-500 italic py-3 text-center">Aún no hay mediciones.</p>';
+          return;
+        }
+        measurementsList.innerHTML = state.measurements.map((m, idx) => `
+          <div class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-slate-900/80 border border-slate-700/70">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="text-[11px] font-mono text-slate-400">#${idx + 1}</span>
+              <div>
+                <div class="text-xs font-bold text-white">${m.um.toFixed(1)} µm</div>
+                <span class="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold border ${m.bg}">${m.label}</span>
+              </div>
+            </div>
+            <button data-del-id="${m.id}" class="p-1.5 rounded-lg hover:bg-slate-700 text-slate-400 hover:text-rose-400 text-xs">✕</button>
+          </div>
+        `).join('');
+        measurementsList.querySelectorAll('[data-del-id]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const id = Number(btn.dataset.delId);
+            state.measurements = state.measurements.filter(m => m.id !== id);
+            renderMeasurementsList(); render();
+          });
+        });
+      }
+
+      function updateDensityUI() {
+        const count = state.markers.length;
+        densityBar.classList.toggle('hidden', count === 0);
+        if (count === 0) return;
+        densityCount.textContent = String(count);
+        if (count >= 7) {
+          densityTag.textContent = 'Normal (≥7)';
+          densityTag.className = 'px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-300';
+        } else {
+          densityTag.textContent = 'Baja (<7)';
+          densityTag.className = 'px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-300';
+        }
+      }
+
+      // ============================================================
+      // Eventos de Puntero (Táctil, S Pen, Mouse) — Precisión 1:1
+      // ============================================================
+      canvas.addEventListener('pointerdown', e => {
+        if (!getActiveFrame()) return;
+        canvas.setPointerCapture(e.pointerId);
+        const cPt = getCanvasCoords(e.clientX, e.clientY);
+        const wPt = getWorldCoords(e.clientX, e.clientY);
+        state.pointers.set(e.pointerId, cPt);
+        state.hoverWorld = { x: wPt.x, y: wPt.y };
+
+        // Pellizco para zoom solo permitido en modo 'pan' (vista desbloqueada)
+        if (state.pointers.size === 2 && state.mode === 'pan') {
+          const pts = Array.from(state.pointers.values());
+          state.pinchStartDist = dist(pts[0].x, pts[0].y, pts[1].x, pts[1].y);
+          state.pinchStartZoom = state.zoom;
+          state.pinchMidCanvas = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+          state.isDragging = false;
+          state.activeLine = null;
+          return;
+        }
+
+        if (state.mode === 'pan') {
+          state.isDragging = true;
+          state.dragStartCanvas = cPt;
+          state.dragStartPan = { x: state.panX, y: state.panY };
+        } else if (state.mode === 'gridmove') {
+          state.isDragging = true;
+          state.dragStartCanvas = cPt;
+          state.dragStartGrid = { x: state.gridOriginX, y: state.gridOriginY };
+        } else if (state.mode === 'calibrate' || state.mode === 'measure') {
+          state.isDragging = true;
+          state.activeLine = { x1: wPt.x, y1: wPt.y, x2: wPt.x, y2: wPt.y };
+          render();
+        } else if (state.mode === 'count') {
+          state.markers.push({ id: state.nextId++, x: wPt.x, y: wPt.y });
+          updateDensityUI();
+          render();
+        }
+      });
+
+      canvas.addEventListener('pointermove', e => {
+        const wPt = getWorldCoords(e.clientX, e.clientY);
+        state.hoverWorld = { x: wPt.x, y: wPt.y };
+
+        if (!state.pointers.has(e.pointerId)) {
+          if (state.mode === 'calibrate' || state.mode === 'measure') {
+            render();
+          }
+          return;
+        }
+
+        const cPt = getCanvasCoords(e.clientX, e.clientY);
+        state.pointers.set(e.pointerId, cPt);
+
+        // Pinch zoom solo en modo 'pan'
+        if (state.pointers.size === 2 && state.mode === 'pan' && state.pinchStartDist > 0) {
+          const pts = Array.from(state.pointers.values());
+          const nextZoom = Math.max(0.05, Math.min(12, state.pinchStartZoom * (dist(pts[0].x, pts[0].y, pts[1].x, pts[1].y) / state.pinchStartDist)));
+          const mid = state.pinchMidCanvas;
+          state.panX = mid.x - ((mid.x - state.panX) / state.zoom) * nextZoom;
+          state.panY = mid.y - ((mid.y - state.panY) / state.zoom) * nextZoom;
+          state.zoom = nextZoom;
+          zoomLabel.textContent = Math.round(state.zoom * 100) + '%';
+          render();
+          return;
+        }
+
+        if (!state.isDragging) return;
+
+        if (state.mode === 'pan') {
+          state.panX = state.dragStartPan.x + (cPt.x - state.dragStartCanvas.x);
+          state.panY = state.dragStartPan.y + (cPt.y - state.dragStartCanvas.y);
+          render();
+        } else if (state.mode === 'gridmove') {
+          state.gridOriginX = state.dragStartGrid.x + (cPt.x - state.dragStartCanvas.x) / state.zoom;
+          state.gridOriginY = state.dragStartGrid.y + (cPt.y - state.dragStartCanvas.y) / state.zoom;
+          render();
+        } else if ((state.mode === 'calibrate' || state.mode === 'measure') && state.activeLine) {
+          state.activeLine.x2 = wPt.x;
+          state.activeLine.y2 = wPt.y;
+          render();
+        }
+      });
+
+      canvas.addEventListener('pointerleave', () => {
+        state.hoverWorld = null;
+        if (state.mode === 'calibrate' || state.mode === 'measure') render();
+      });
+
+      function endPointer(e) {
+        state.pointers.delete(e.pointerId);
+        if (state.pointers.size < 2) state.pinchStartDist = null;
+        if (!state.isDragging) return;
+        state.isDragging = false;
+
+        if (state.mode === 'calibrate' && state.activeLine) {
+          if (dist(state.activeLine.x1, state.activeLine.y1, state.activeLine.x2, state.activeLine.y2) >= 5) {
+            state.calibLine = { ...state.activeLine };
+            applyCalibrationFromLine();
+            showToast(`Calibrado: ${state.pxPerMm.toFixed(1)} px/mm.`);
+          }
+          state.activeLine = null;
+          render();
+        } else if (state.mode === 'measure' && state.activeLine) {
+          const d = dist(state.activeLine.x1, state.activeLine.y1, state.activeLine.x2, state.activeLine.y2);
+          if (d >= 2 && state.pxPerMm) {
+            const um = (d / state.pxPerMm) * 1000;
+            const cls = classifyDiameter(um);
+            state.measurements.push({ id: state.nextId++, ...state.activeLine, um, ...cls });
+            renderMeasurementsList();
+          }
+          state.activeLine = null;
+          render();
+        }
+      }
+      canvas.addEventListener('pointerup', endPointer);
+      canvas.addEventListener('pointercancel', endPointer);
+
+      function zoomAt(cx, cy, factor) {
+        const nextZoom = Math.max(0.05, Math.min(12, state.zoom * factor));
+        state.panX = cx - ((cx - state.panX) / state.zoom) * nextZoom;
+        state.panY = cy - ((cy - state.panY) / state.zoom) * nextZoom;
+        state.zoom = nextZoom;
+        zoomLabel.textContent = Math.round(state.zoom * 100) + '%';
+        render();
+      }
+      canvas.addEventListener('wheel', e => {
+        if (!getActiveFrame()) return;
+        e.preventDefault();
+        const cPt = getCanvasCoords(e.clientX, e.clientY);
+        zoomAt(cPt.x, cPt.y, e.deltaY < 0 ? 1.15 : 0.87);
+      }, { passive: false });
+
+      // ============================================================
+      // Listeners UI
+      // ============================================================
+      btnSourceLive.addEventListener('click', () => setSource('live'));
+      btnSourceImage.addEventListener('click', () => setSource('image'));
+      btnStartCam.addEventListener('click', startCamera);
+      btnStopCam.addEventListener('click', () => stopCamera(true));
+      btnRefreshCams.addEventListener('click', listCameras);
+      btnFreeze.addEventListener('click', toggleFreeze);
+
+      document.querySelectorAll('.tool-btn').forEach(btn => {
+        btn.addEventListener('click', () => setMode(btn.dataset.mode));
+      });
+      document.getElementById('btnZoomIn').addEventListener('click', () => {
+        zoomAt(canvas.width / 2, canvas.height / 2, 1.25);
+      });
+      document.getElementById('btnZoomOut').addEventListener('click', () => {
+        zoomAt(canvas.width / 2, canvas.height / 2, 0.8);
+      });
+      document.getElementById('btnZoomFit').addEventListener('click', fitToView);
+
+      document.getElementById('imageUpload').addEventListener('change', e => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = ev => {
+          const img = new Image();
+          img.onload = () => {
+            state.image = img;
+            state.imageName = file.name.replace(/\.[^/.]+$/, '') || 'capilaroscopia';
+            state.measurements = []; state.markers = []; state.calibLine = null;
+            renderMeasurementsList(); updateDensityUI();
+            setSource('image');
+            showToast('Imagen cargada.');
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+        e.target.value = '';
+      });
+
+      document.getElementById('btnLoadSample').addEventListener('click', loadSampleImage);
+      document.getElementById('btnSaveCalib').addEventListener('click', saveCalibration);
+      document.getElementById('btnLoadCalib').addEventListener('click', () => loadCalibration(false));
+      calibValueInput.addEventListener('input', applyCalibrationFromLine);
+      calibUnitSelect.addEventListener('change', applyCalibrationFromLine);
+
+      toggleGrid.addEventListener('change', () => {
+        if (toggleGrid.checked && !state.pxPerMm) {
+          toggleGrid.checked = false;
+          showToast('Primero calibra para activar la cuadrícula de 1 mm.');
+          return;
+        }
+        state.gridEnabled = toggleGrid.checked;
+        btnModeGridMove.classList.toggle('hidden', !state.gridEnabled);
+        if (!state.gridEnabled && state.mode === 'gridmove') setMode('pan');
+        render();
+      });
+      gridSubdiv.addEventListener('change', () => { state.gridSubdivUm = Number(gridSubdiv.value); render(); });
+      gridOpacity.addEventListener('input', () => { state.gridOpacity = Number(gridOpacity.value) / 100; render(); });
+      document.getElementById('btnCenterGrid').addEventListener('click', () => {
+        state.gridOriginX = (canvas.width / 2 - state.panX) / state.zoom;
+        state.gridOriginY = (canvas.height / 2 - state.panY) / state.zoom;
+        render();
+      });
+
+      document.getElementById('btnUndo').addEventListener('click', () => {
+        if (state.mode === 'count' && state.markers.length > 0) {
+          state.markers.pop(); updateDensityUI();
+        } else if (state.measurements.length > 0) {
+          state.measurements.pop(); renderMeasurementsList();
+        } else if (state.markers.length > 0) {
+          state.markers.pop(); updateDensityUI();
+        }
+        render();
+      });
+      document.getElementById('btnClearAll').addEventListener('click', () => {
+        state.measurements = []; state.markers = [];
+        renderMeasurementsList(); updateDensityUI(); render();
+        showToast('Mediciones y conteo borrados.');
+      });
+
+      function resetAllCalibrationAndData() {
+        state.calibLine = null;
+        state.pxPerMm = null;
+        state.measurements = [];
+        state.markers = [];
+        state.activeLine = null;
+        state.gridEnabled = false;
+        toggleGrid.checked = false;
+        btnModeGridMove.classList.add('hidden');
+        savedCalibInfo.classList.add('hidden');
+        try { localStorage.removeItem(STORAGE_KEY); } catch (err) {}
+        updateCalibUI();
+        renderMeasurementsList();
+        updateDensityUI();
+        setMode('calibrate');
+        render();
+        showToast('Calibración, mediciones y conteo borrados.');
+      }
+
+      document.getElementById('btnResetAllTop').addEventListener('click', resetAllCalibrationAndData);
+      document.getElementById('btnResetCalib').addEventListener('click', resetAllCalibrationAndData);
+
+      document.getElementById('btnExport').addEventListener('click', () => {
+        const frame = getActiveFrame();
+        if (!frame) { showToast('No hay imagen ni cámara activa para exportar.'); return; }
+        const exp = document.createElement('canvas');
+        exp.width = frame.w; exp.height = frame.h;
+        const ectx = exp.getContext('2d');
+        ectx.drawImage(frame.el, 0, 0, frame.w, frame.h);
+        drawAnnotations(ectx, frame.w, frame.h, true);
+        const link = document.createElement('a');
+        link.download = `${state.source === 'live' ? 'capilaroscopia_vivo' : state.imageName}_medido.png`;
+        link.href = exp.toDataURL('image/png');
+        link.click();
+        showToast('Captura PNG guardada con anotaciones.');
+      });
+
+      document.getElementById('btnTogglePanel').addEventListener('click', () => sidePanel.classList.toggle('translate-x-full'));
+      document.getElementById('btnClosePanel').addEventListener('click', () => sidePanel.classList.add('translate-x-full'));
+
+      if (window.ResizeObserver) {
+        const ro = new ResizeObserver(() => resizeCanvas());
+        ro.observe(canvasWrapper);
+      }
+      window.addEventListener('resize', resizeCanvas);
+      if (window.ResizeObserver) {
+        new ResizeObserver(() => resizeCanvas()).observe(canvasWrapper);
+      }
+      window.addEventListener('load', () => {
+        resizeCanvas();
+        loadCalibration(true);
+        loadSampleImage();
+        if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) listCameras();
+        if ('serviceWorker' in navigator && window.isSecureContext) {
+          navigator.serviceWorker.register('./sw.js').catch(() => {});
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
