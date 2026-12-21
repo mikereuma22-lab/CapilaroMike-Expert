@@ -410,557 +410,14 @@
         dragStartCanvas: null,
         dragStartPan: null,
         dragStartGrid: null,
+        draggingLabel: null,
         activeLine: null,
         pinchStartDist: null,
         pinchStartZoom: null,
         pinchMidCanvas: null,
         nextId: 1
       };
-
-      // DOM
-      const videoEl = document.getElementById('videoEl');
-      const canvas = document.getElementById('mainCanvas');
-      const ctx = canvas.getContext('2d');
-      const canvasWrapper = document.getElementById('canvasWrapper');
-      const hintBanner = document.getElementById('hintBanner');
-      const lockBadge = document.getElementById('lockBadge');
-      const zoomLabel = document.getElementById('zoomLabel');
-      const pxPerMmLabel = document.getElementById('pxPerMmLabel');
-      const calibValueInput = document.getElementById('calibValue');
-      const calibUnitSelect = document.getElementById('calibUnit');
-      const savedCalibInfo = document.getElementById('savedCalibInfo');
-      const toggleGrid = document.getElementById('toggleGrid');
-      const gridSubdiv = document.getElementById('gridSubdiv');
-      const gridOpacity = document.getElementById('gridOpacity');
-      const btnModeGridMove = document.getElementById('btnModeGridMove');
-      const measurementsList = document.getElementById('measurementsList');
-      const measureCount = document.getElementById('measureCount');
-      const densityBar = document.getElementById('densityBar');
-      const densityCount = document.getElementById('densityCount');
-      const densityTag = document.getElementById('densityTag');
-      const sidePanel = document.getElementById('sidePanel');
-      const toastEl = document.getElementById('toast');
-
-      const btnSourceLive = document.getElementById('btnSourceLive');
-      const btnSourceImage = document.getElementById('btnSourceImage');
-      const liveIndicator = document.getElementById('liveIndicator');
-      const liveQuickBar = document.getElementById('liveQuickBar');
-      const btnFreeze = document.getElementById('btnFreeze');
-      const freezeIcon = document.getElementById('freezeIcon');
-      const freezeLabel = document.getElementById('freezeLabel');
-      const streamBadge = document.getElementById('streamBadge');
-      const streamBadgeDot = document.getElementById('streamBadgeDot');
-      const streamBadgeText = document.getElementById('streamBadgeText');
-      const cameraSelect = document.getElementById('cameraSelect');
-      const btnStartCam = document.getElementById('btnStartCam');
-      const btnStopCam = document.getElementById('btnStopCam');
-      const btnRefreshCams = document.getElementById('btnRefreshCams');
-      const camStatusMini = document.getElementById('camStatusMini');
-      const httpsNotice = document.getElementById('httpsNotice');
-
-      let toastTimer = null;
-
-      function showToast(msg, duration = 2600) {
-        toastEl.textContent = msg;
-        toastEl.classList.remove('hidden');
-        if (toastTimer) clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => toastEl.classList.add('hidden'), duration);
-      }
-
-      if (!window.isSecureContext) {
-        httpsNotice.classList.remove('hidden');
-      }
-
-      function classifyDiameter(um) {
-        if (um < 20) return { label: 'Normal', color: '#34d399', bg: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' };
-        if (um < 50) return { label: 'Dilatado', color: '#fbbf24', bg: 'bg-amber-500/20 text-amber-300 border-amber-500/40' };
-        return { label: 'Megacapilar', color: '#fb7185', bg: 'bg-rose-500/20 text-rose-300 border-rose-500/40' };
-      }
-
-      function dist(x1, y1, x2, y2) {
-        return Math.hypot(x2 - x1, y2 - y1);
-      }
-
-      // ============================================================
-      // Coordenadas exactas 1:1 (pantalla -> canvas -> mundo/imagen)
-      // ============================================================
-      function getCanvasCoords(clientX, clientY) {
-        const rect = canvas.getBoundingClientRect();
-        const scaleX = canvas.width / rect.width;
-        const scaleY = canvas.height / rect.height;
-        return {
-          x: (clientX - rect.left) * scaleX,
-          y: (clientY - rect.top) * scaleY
-        };
-      }
-
-      function getWorldCoords(clientX, clientY) {
-        const rect = canvas.getBoundingClientRect();
-        const scaleX = canvas.width / rect.width;
-        const scaleY = canvas.height / rect.height;
-        const canvasX = (clientX - rect.left) * scaleX;
-        const canvasY = (clientY - rect.top) * scaleY;
-        const worldX = (canvasX - state.panX) / state.zoom;
-        const worldY = (canvasY - state.panY) / state.zoom;
-        return { x: worldX, y: worldY, canvasX, canvasY };
-      }
-
-      function getActiveFrame() {
-        if (state.source === 'live') {
-          if (state.isFrozen && state.frozenCanvas) {
-            return { el: state.frozenCanvas, w: state.frozenCanvas.width, h: state.frozenCanvas.height };
-          }
-          if (state.stream && videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
-            return { el: videoEl, w: videoEl.videoWidth, h: videoEl.videoHeight };
-          }
-          return null;
-        }
-        if (state.image) {
-          return { el: state.image, w: state.image.width, h: state.image.height };
-        }
-        return null;
-      }
-
-      // Dimensionar el buffer interno exactamente igual al tamaño CSS visible
-      function resizeCanvas() {
-        const rect = canvasWrapper.getBoundingClientRect();
-        const w = Math.max(1, Math.round(rect.width));
-        const h = Math.max(1, Math.round(rect.height));
-        if (canvas.width !== w || canvas.height !== h) {
-          canvas.width = w;
-          canvas.height = h;
-          canvas.style.width = w + 'px';
-          canvas.style.height = h + 'px';
-        }
-        render();
-      }
-
-      function fitToView() {
-        const frame = getActiveFrame();
-        if (!frame) return;
-        const cw = canvas.width;
-        const ch = canvas.height;
-        if (cw <= 0 || ch <= 0) return;
-        const pad = 16;
-        const sx = (cw - pad * 2) / frame.w;
-        const sy = (ch - pad * 2) / frame.h;
-        state.zoom = Math.max(0.05, Math.min(sx, sy));
-        state.panX = (cw - frame.w * state.zoom) / 2;
-        state.panY = (ch - frame.h * state.zoom) / 2;
-        zoomLabel.textContent = Math.round(state.zoom * 100) + '%';
-        render();
-      }
-
-      // ============================================================
-      // WebRTC Cámara USB / Capilaroscopio en Vivo
-      // ============================================================
-      async function listCameras() {
-        if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
-          showToast('Tu navegador no soporta listar cámaras.');
-          return;
-        }
-        try {
-          const devices = await navigator.mediaDevices.enumerateDevices();
-          const videoDevices = devices.filter(d => d.kind === 'videoinput');
-          const prev = cameraSelect.value;
-          cameraSelect.innerHTML = '';
-          if (videoDevices.length === 0) {
-            cameraSelect.innerHTML = '<option value="">No se detectaron cámaras</option>';
-            return;
-          }
-          videoDevices.forEach((dev, i) => {
-            const opt = document.createElement('option');
-            opt.value = dev.deviceId;
-            opt.textContent = dev.label || `Cámara ${i + 1} (USB / Integrada)`;
-            cameraSelect.appendChild(opt);
-          });
-          if (prev && videoDevices.some(d => d.deviceId === prev)) {
-            cameraSelect.value = prev;
-          }
-        } catch (err) {
-          showToast('No se pudieron listar los dispositivos de video.');
-        }
-      }
-
-      async function startCamera() {
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          httpsNotice.classList.remove('hidden');
-          showToast('Cámara no disponible aquí. Abre con HTTPS o usa Imagen.');
-          return;
-        }
-        stopCamera(false);
-        const deviceId = cameraSelect.value;
-        const constraints = {
-          audio: false,
-          video: deviceId
-            ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
-            : { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }
-        };
-
-        try {
-          const stream = await navigator.mediaDevices.getUserMedia(constraints);
-          state.stream = stream;
-          state.isFrozen = false;
-          state.frozenCanvas = null;
-          videoEl.srcObject = stream;
-          await videoEl.play();
-
-          setSource('live');
-          await listCameras();
-
-          btnStartCam.textContent = 'Reiniciar';
-          btnStopCam.disabled = false;
-          camStatusMini.textContent = 'Activa';
-          camStatusMini.className = 'text-[11px] text-emerald-400 font-semibold';
-          liveIndicator.classList.remove('hidden');
-          updateFreezeUI();
-
-          setTimeout(() => fitToView(), 120);
-          startLiveLoop();
-          showToast('Cámara en vivo conectada. Puedes activar la Regla de 1 mm o Congelar.');
-        } catch (err) {
-          httpsNotice.classList.remove('hidden');
-          showToast('No se pudo abrir la cámara USB. Revisa permisos o conexión OTG.');
-        }
-      }
-
-      function stopCamera(switchHint = true) {
-        if (state.rafId) {
-          cancelAnimationFrame(state.rafId);
-          state.rafId = null;
-        }
-        if (state.stream) {
-          state.stream.getTracks().forEach(t => t.stop());
-          state.stream = null;
-        }
-        videoEl.srcObject = null;
-        state.isFrozen = false;
-        btnStartCam.textContent = 'Iniciar cámara';
-        btnStopCam.disabled = true;
-        camStatusMini.textContent = 'Apagada';
-        camStatusMini.className = 'text-[11px] text-slate-400';
-        liveIndicator.classList.add('hidden');
-        streamBadge.classList.add('hidden');
-        if (switchHint) showToast('Cámara detenida.');
-        render();
-      }
-
-      function startLiveLoop() {
-        if (state.rafId) cancelAnimationFrame(state.rafId);
-        function loop() {
-          if (state.source === 'live' && state.stream && !state.isFrozen) {
-            render();
-          }
-          if (state.stream) {
-            state.rafId = requestAnimationFrame(loop);
-          }
-        }
-        state.rafId = requestAnimationFrame(loop);
-      }
-
-      function toggleFreeze() {
-        if (!state.stream) return;
-        if (!state.isFrozen) {
-          const fc = document.createElement('canvas');
-          fc.width = videoEl.videoWidth || 1280;
-          fc.height = videoEl.videoHeight || 720;
-          fc.getContext('2d').drawImage(videoEl, 0, 0, fc.width, fc.height);
-          state.frozenCanvas = fc;
-          state.isFrozen = true;
-          showToast('Fotograma congelado. Mide con total estabilidad.');
-        } else {
-          state.isFrozen = false;
-          state.frozenCanvas = null;
-          showToast('Video reanudado en vivo.');
-        }
-        updateFreezeUI();
-        render();
-      }
-
-      function updateFreezeUI() {
-        if (state.source === 'live' && state.stream) {
-          streamBadge.classList.remove('hidden');
-          if (state.isFrozen) {
-            freezeIcon.textContent = '▶️';
-            freezeLabel.textContent = 'Reanudar';
-            btnFreeze.className = 'px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-xs sm:text-sm font-semibold text-white transition shadow flex items-center gap-1.5';
-            streamBadgeDot.className = 'w-2 h-2 rounded-full bg-sky-400';
-            streamBadgeText.textContent = 'Congelado';
-            streamBadgeText.className = 'text-sky-300';
-          } else {
-            freezeIcon.textContent = '❄️';
-            freezeLabel.textContent = 'Congelar';
-            btnFreeze.className = 'px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 active:scale-95 text-xs sm:text-sm font-semibold text-white transition shadow flex items-center gap-1.5';
-            streamBadgeDot.className = 'w-2 h-2 rounded-full bg-rose-500 live-dot';
-            streamBadgeText.textContent = 'En Vivo';
-            streamBadgeText.className = 'text-rose-400';
-          }
-        } else {
-          streamBadge.classList.add('hidden');
-        }
-      }
-
-      function setSource(src) {
-        state.source = src;
-        btnSourceLive.classList.toggle('active', src === 'live');
-        btnSourceImage.classList.toggle('active', src === 'image');
-        liveQuickBar.classList.toggle('hidden', src !== 'live');
-        liveQuickBar.classList.toggle('flex', src === 'live');
-        updateFreezeUI();
-        if (src === 'live' && !state.stream) {
-          hintBanner.textContent = 'Pulsa "Iniciar cámara" en el panel derecho para conectar tu capilaroscopio USB.';
-        } else if (src === 'image') {
-          hintBanner.textContent = modeHints[state.mode] || '';
-        }
-        fitToView();
-      }
-
-      // ============================================================
-      // Calibración y localStorage
-      // ============================================================
-      function updateCalibUI() {
-        pxPerMmLabel.textContent = state.pxPerMm ? `${state.pxPerMm.toFixed(1)} px/mm` : '-- px/mm';
-      }
-
-      function getCalibLengthMm() {
-        const val = parseFloat(calibValueInput.value);
-        if (!val || val <= 0) return 1;
-        return calibUnitSelect.value === 'um' ? val / 1000 : val;
-      }
-
-      function applyCalibrationFromLine() {
-        if (!state.calibLine) return;
-        const pxDist = dist(state.calibLine.x1, state.calibLine.y1, state.calibLine.x2, state.calibLine.y2);
-        if (pxDist < 3) return;
-        state.pxPerMm = pxDist / getCalibLengthMm();
-        updateCalibUI();
-        recalcMeasurements();
-        render();
-      }
-
-      function recalcMeasurements() {
-        if (!state.pxPerMm) return;
-        state.measurements.forEach(m => {
-          m.um = (dist(m.x1, m.y1, m.x2, m.y2) / state.pxPerMm) * 1000;
-          const cls = classifyDiameter(m.um);
-          m.label = cls.label;
-          m.color = cls.color;
-          m.bg = cls.bg;
-        });
-        renderMeasurementsList();
-      }
-
-      function saveCalibration() {
-        if (!state.pxPerMm) {
-          showToast('Primero realiza una calibración trazando una línea en la imagen o video.');
-          return;
-        }
-        try {
-          const payload = { pxPerMm: state.pxPerMm, savedAt: new Date().toLocaleString('es-MX') };
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-          savedCalibInfo.textContent = `Guardada: ${state.pxPerMm.toFixed(1)} px/mm (${payload.savedAt})`;
-          savedCalibInfo.classList.remove('hidden');
-          showToast('Calibración guardada en esta tablet.');
-        } catch (err) {
-          showToast('No se pudo guardar la calibración.');
-        }
-      }
-
-      function loadCalibration(silent = false) {
-        try {
-          const raw = localStorage.getItem(STORAGE_KEY);
-          if (!raw) {
-            if (!silent) showToast('No hay ninguna calibración guardada aún.');
-            return;
-          }
-          const data = JSON.parse(raw);
-          if (data && data.pxPerMm > 0) {
-            state.pxPerMm = data.pxPerMm;
-            updateCalibUI();
-            recalcMeasurements();
-            savedCalibInfo.textContent = `Guardada: ${data.pxPerMm.toFixed(1)} px/mm (${data.savedAt || ''})`;
-            savedCalibInfo.classList.remove('hidden');
-            render();
-            if (!silent) showToast(`Calibración cargada: ${data.pxPerMm.toFixed(1)} px/mm`);
-          }
-        } catch (err) {
-          if (!silent) showToast('Error al leer la calibración guardada.');
-        }
-      }
-
-      // ============================================================
-      // Modos de Interacción (Vista fija fuera de 'Mover')
-      // ============================================================
-      const modeHints = {
-        pan: 'Arrastra para mover · Pellizca o usa +/− para hacer zoom.',
-        calibrate: 'Paso 1 (vista fija): Traza una línea sobre una distancia conocida (ej. 1 mm).',
-        measure: 'Paso 2 (vista fija): Traza de borde a borde del capilar para medir diámetro en µm.',
-        count: 'Vista fija: Toca sobre cada capilar para numerarlo y calcular densidad (cap/mm).',
-        gridmove: 'Arrastra para mover la regla/cuadrícula de 1 mm sobre el lecho ungueal.'
-      };
-
-      function setMode(mode) {
-        if ((mode === 'measure' || mode === 'gridmove') && !state.pxPerMm) {
-          showToast('Primero calibra (Paso 1) o carga tu calibración guardada.');
-          mode = 'calibrate';
-        }
-        state.mode = mode;
-        state.activeLine = null;
-        canvasWrapper.classList.toggle('mode-pan', mode === 'pan' || mode === 'gridmove');
-        const isLocked = mode === 'calibrate' || mode === 'measure' || mode === 'count';
-        lockBadge.classList.toggle('hidden', !isLocked);
-        document.querySelectorAll('.tool-btn').forEach(btn => {
-          btn.classList.toggle('active', btn.dataset.mode === mode);
-        });
-        hintBanner.textContent = modeHints[mode] || '';
-        render();
-      }
-
-      // ============================================================
-      // Imagen de Ejemplo
-      // ============================================================
-      function loadSampleImage() {
-        const off = document.createElement('canvas');
-        off.width = 1280;
-        off.height = 800;
-        const c = off.getContext('2d');
-
-        const bgGrad = c.createRadialGradient(640, 420, 80, 640, 420, 760);
-        bgGrad.addColorStop(0, '#5e2c35');
-        bgGrad.addColorStop(0.6, '#3f1c24');
-        bgGrad.addColorStop(1, '#241016');
-        c.fillStyle = bgGrad;
-        c.fillRect(0, 0, 1280, 800);
-
-        const cutGrad = c.createLinearGradient(0, 0, 0, 260);
-        cutGrad.addColorStop(0, '#c89a9e');
-        cutGrad.addColorStop(0.7, 'rgba(180,120,128,0.45)');
-        cutGrad.addColorStop(1, 'rgba(180,120,128,0)');
-        c.fillStyle = cutGrad;
-        c.fillRect(0, 0, 1280, 260);
-
-        const pxPerMmSample = 400;
-        const caps = [
-          { x: 180, y: 290, w: 7, h: 170 }, { x: 270, y: 310, w: 6, h: 155 },
-          { x: 365, y: 280, w: 13, h: 185 }, { x: 470, y: 300, w: 7, h: 165 },
-          { x: 560, y: 285, w: 6.5, h: 175 }, { x: 660, y: 270, w: 26, h: 210 },
-          { x: 785, y: 295, w: 7, h: 160 }, { x: 875, y: 285, w: 14, h: 190 },
-          { x: 975, y: 305, w: 6.5, h: 150 }, { x: 1070, y: 290, w: 7.5, h: 170 }
-        ];
-        caps.forEach(cap => {
-          c.save();
-          c.lineCap = 'round'; c.lineJoin = 'round';
-          c.strokeStyle = 'rgba(20,0,5,0.45)';
-          c.lineWidth = cap.w + 6;
-          c.beginPath();
-          c.moveTo(cap.x - cap.w * 0.9, cap.y + cap.h);
-          c.lineTo(cap.x - cap.w * 0.6, cap.y + cap.w);
-          c.arc(cap.x, cap.y + cap.w, cap.w * 0.6, Math.PI, 0, false);
-          c.lineTo(cap.x + cap.w * 0.9, cap.y + cap.h);
-          c.stroke();
-
-          c.strokeStyle = '#d11d38';
-          c.lineWidth = cap.w;
-          c.stroke();
-          c.restore();
-        });
-
-        const rx = 440, ry = 690;
-        c.strokeStyle = '#f8fafc'; c.lineWidth = 4;
-        c.beginPath(); c.moveTo(rx, ry); c.lineTo(rx + pxPerMmSample, ry); c.stroke();
-        for (let i = 0; i <= 10; i++) {
-          const tx = rx + (pxPerMmSample / 10) * i;
-          c.lineWidth = (i === 0 || i === 10) ? 4 : 2;
-          c.beginPath(); c.moveTo(tx, ry - ((i === 0 || i === 10) ? 22 : 12)); c.lineTo(tx, ry + 4); c.stroke();
-        }
-        c.fillStyle = '#f8fafc'; c.font = 'bold 22px Inter, sans-serif'; c.textAlign = 'center';
-        c.fillText('Referencia: 1 mm (1000 µm)', rx + pxPerMmSample / 2, ry + 36);
-
-        const img = new Image();
-        img.onload = () => {
-          state.image = img;
-          state.imageName = 'ejemplo_capilaroscopia';
-          state.measurements = [];
-          state.markers = [];
-          state.calibLine = { x1: rx, y1: ry, x2: rx + pxPerMmSample, y2: ry };
-          state.pxPerMm = pxPerMmSample;
-          state.gridOriginX = 240;
-          state.gridOriginY = 180;
-          calibValueInput.value = '1';
-          calibUnitSelect.value = 'mm';
-          updateCalibUI();
-          renderMeasurementsList();
-          updateDensityUI();
-          setSource('image');
-        };
-        img.src = off.toDataURL('image/png');
-      }
-
-      // ============================================================
-      // Renderizado sin ghosting + retícula de precisión
-      // ============================================================
-      function drawAnnotations(targetCtx, frameW, frameH, forExport = false) {
-        const invScale = forExport ? 1 : 1 / state.zoom;
-
-        // Cuadrícula 1 mm
-        if (state.gridEnabled && state.pxPerMm) {
-          const stepMm = state.pxPerMm;
-          const ox = state.gridOriginX;
-          const oy = state.gridOriginY;
-          targetCtx.save();
-          if (state.gridSubdivUm > 0) {
-            const subPx = (state.gridSubdivUm / 1000) * stepMm;
-            targetCtx.strokeStyle = `rgba(45, 212, 191, ${state.gridOpacity * 0.35})`;
-            targetCtx.lineWidth = Math.max(0.5, 1 * invScale);
-            targetCtx.beginPath();
-            for (let x = ox - Math.ceil(ox / subPx) * subPx; x <= frameW; x += subPx) {
-              if (x < 0) continue;
-              targetCtx.moveTo(x, 0); targetCtx.lineTo(x, frameH);
-            }
-            for (let y = oy - Math.ceil(oy / subPx) * subPx; y <= frameH; y += subPx) {
-              if (y < 0) continue;
-              targetCtx.moveTo(0, y); targetCtx.lineTo(frameW, y);
-            }
-            targetCtx.stroke();
-          }
-
-          targetCtx.strokeStyle = `rgba(45, 212, 191, ${state.gridOpacity})`;
-          targetCtx.lineWidth = Math.max(1, 2 * invScale);
-          targetCtx.beginPath();
-          for (let x = ox - Math.ceil(ox / stepMm) * stepMm; x <= frameW; x += stepMm) {
-            if (x < 0) continue;
-            targetCtx.moveTo(x, 0); targetCtx.lineTo(x, frameH);
-          }
-          for (let y = oy - Math.ceil(oy / stepMm) * stepMm; y <= frameH; y += stepMm) {
-            if (y < 0) continue;
-            targetCtx.moveTo(0, y); targetCtx.lineTo(frameW, y);
-          }
-          targetCtx.stroke();
-
-          targetCtx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-          targetCtx.fillRect(ox + 4 * invScale, oy + 4 * invScale, 54 * invScale, 20 * invScale);
-          targetCtx.fillStyle = '#2dd4bf';
-          targetCtx.font = `bold ${11 * invScale}px Inter, sans-serif`;
-          targetCtx.textAlign = 'left'; targetCtx.textBaseline = 'middle';
-          targetCtx.fillText('1 mm', ox + 10 * invScale, oy + 14 * invScale);
-          targetCtx.restore();
-        }
-
-        // Línea de calibración
-        if (state.calibLine && (!forExport || state.mode === 'calibrate')) {
-          const { x1, y1, x2, y2 } = state.calibLine;
-          targetCtx.save();
-          targetCtx.strokeStyle = '#38bdf8';
-          targetCtx.lineWidth = 2.5 * invScale;
-          targetCtx.setLineDash([6 * invScale, 4 * invScale]);
-          targetCtx.beginPath(); targetCtx.moveTo(x1, y1); targetCtx.lineTo(x2, y2); targetCtx.stroke();
-          targetCtx.setLineDash([]);
-          drawEndpoint(targetCtx, x1, y1, '#38bdf8', invScale);
-          drawEndpoint(targetCtx, x2, y2, '#38bdf8', invScale);
-          drawPillLabel(targetCtx, (x1 + x2) / 2, (y1 + y2) / 2 - 14 * invScale, `Calib: ${calibValueInput.value} ${calibUnitSelect.value}`, '#38bdf8', invScale);
-          targetCtx.restore();
-        }
-
+// ... existing code ... -->
         // Mediciones guardadas
         state.measurements.forEach(m => {
           targetCtx.save();
@@ -969,7 +426,27 @@
           targetCtx.beginPath(); targetCtx.moveTo(m.x1, m.y1); targetCtx.lineTo(m.x2, m.y2); targetCtx.stroke();
           drawEndpoint(targetCtx, m.x1, m.y1, m.color, invScale);
           drawEndpoint(targetCtx, m.x2, m.y2, m.color, invScale);
-          drawPillLabel(targetCtx, (m.x1 + m.x2) / 2, (m.y1 + m.y2) / 2 - 16 * invScale, `${m.um.toFixed(1)} µm`, m.color, invScale);
+
+          const midX = (m.x1 + m.x2) / 2;
+          const midY = (m.y1 + m.y2) / 2;
+          const topY = Math.min(m.y1, m.y2);
+          // Posición por defecto: arriba del punto más alto de la medición
+          const lx = (typeof m.labelX === 'number') ? m.labelX : midX;
+          const ly = (typeof m.labelY === 'number') ? m.labelY : (topY - 28 * invScale);
+
+          // Línea guía punteada entre la etiqueta y la medición
+          targetCtx.save();
+          targetCtx.strokeStyle = m.color;
+          targetCtx.globalAlpha = 0.55;
+          targetCtx.lineWidth = 1.2 * invScale;
+          targetCtx.setLineDash([3 * invScale, 3 * invScale]);
+          targetCtx.beginPath();
+          targetCtx.moveTo(midX, midY);
+          targetCtx.lineTo(lx, ly);
+          targetCtx.stroke();
+          targetCtx.restore();
+
+          drawPillLabel(targetCtx, lx, ly, `${m.um.toFixed(1)} µm`, m.color, invScale);
           targetCtx.restore();
         });
 
@@ -987,53 +464,12 @@
           if (!isCalib && state.pxPerMm) {
             const um = (dist(x1, y1, x2, y2) / state.pxPerMm) * 1000;
             const cls = classifyDiameter(um);
-            drawPillLabel(targetCtx, (x1 + x2) / 2, (y1 + y2) / 2 - 18 * invScale, `${um.toFixed(1)} µm (${cls.label})`, cls.color, invScale);
+            const topY = Math.min(y1, y2);
+            drawPillLabel(targetCtx, (x1 + x2) / 2, topY - 28 * invScale, `${um.toFixed(1)} µm (${cls.label})`, cls.color, invScale);
           }
           targetCtx.restore();
         }
-
-        // Marcadores de conteo
-        state.markers.forEach((mk, idx) => {
-          const r = 11 * invScale;
-          targetCtx.save();
-          targetCtx.fillStyle = '#0ea5e9';
-          targetCtx.strokeStyle = '#ffffff';
-          targetCtx.lineWidth = 2 * invScale;
-          targetCtx.beginPath(); targetCtx.arc(mk.x, mk.y, r, 0, Math.PI * 2); targetCtx.fill(); targetCtx.stroke();
-          targetCtx.fillStyle = '#ffffff';
-          targetCtx.font = `bold ${11 * invScale}px Inter, sans-serif`;
-          targetCtx.textAlign = 'center'; targetCtx.textBaseline = 'middle';
-          targetCtx.fillText(String(idx + 1), mk.x, mk.y + 0.5 * invScale);
-          targetCtx.restore();
-        });
-
-        // Mira / retícula de precisión en la posición exacta del puntero (Calibrar / Medir)
-        if (!forExport && state.hoverWorld && (state.mode === 'calibrate' || state.mode === 'measure')) {
-          const hx = state.hoverWorld.x;
-          const hy = state.hoverWorld.y;
-          const r = 14 * invScale;
-          targetCtx.save();
-          targetCtx.strokeStyle = state.mode === 'calibrate' ? '#38bdf8' : '#22d3ee';
-          targetCtx.lineWidth = 1.5 * invScale;
-          targetCtx.beginPath();
-          targetCtx.moveTo(hx - r, hy); targetCtx.lineTo(hx + r, hy);
-          targetCtx.moveTo(hx, hy - r); targetCtx.lineTo(hx, hy + r);
-          targetCtx.stroke();
-          targetCtx.beginPath();
-          targetCtx.arc(hx, hy, 3 * invScale, 0, Math.PI * 2);
-          targetCtx.fillStyle = state.mode === 'calibrate' ? '#38bdf8' : '#22d3ee';
-          targetCtx.fill();
-          targetCtx.restore();
-        }
-      }
-
-      function drawEndpoint(targetCtx, x, y, color, invScale) {
-        targetCtx.fillStyle = '#0f172a';
-        targetCtx.strokeStyle = color;
-        targetCtx.lineWidth = 2 * invScale;
-        targetCtx.beginPath(); targetCtx.arc(x, y, 4.5 * invScale, 0, Math.PI * 2); targetCtx.fill(); targetCtx.stroke();
-      }
-
+// ... existing code ... -->
       function drawPillLabel(targetCtx, x, y, text, color, invScale) {
         targetCtx.font = `bold ${12 * invScale}px Inter, sans-serif`;
         const w = targetCtx.measureText(text).width + 14 * invScale;
@@ -1050,80 +486,26 @@
         targetCtx.fillText(text, x, y + 0.5 * invScale);
       }
 
-      function render() {
-        const viewW = canvas.width;
-        const viewH = canvas.height;
-        if (viewW <= 0 || viewH <= 0) return;
-
-        // Reset transform and clear EVERY pixel to prevent smearing/ghosting trails
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.clearRect(0, 0, viewW, viewH);
-
-        ctx.fillStyle = '#0b1120';
-        ctx.fillRect(0, 0, viewW, viewH);
-
-        const frame = getActiveFrame();
-        if (!frame) return;
-
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(0, 0, viewW, viewH);
-        ctx.clip();
-
-        ctx.translate(state.panX, state.panY);
-        ctx.scale(state.zoom, state.zoom);
-        ctx.drawImage(frame.el, 0, 0, frame.w, frame.h);
-        drawAnnotations(ctx, frame.w, frame.h, false);
-        ctx.restore();
-      }
-
-      // ============================================================
-      // Lista y Densidad
-      // ============================================================
-      function renderMeasurementsList() {
-        measureCount.textContent = String(state.measurements.length);
-        if (state.measurements.length === 0) {
-          measurementsList.innerHTML = '<p class="text-xs text-slate-500 italic py-3 text-center">Aún no hay mediciones.</p>';
-          return;
+      // Detectar si el puntero tocó una etiqueta de medición para moverla
+      function hitTestLabel(worldX, worldY) {
+        const invScale = 1 / state.zoom;
+        ctx.font = `bold ${12 * invScale}px Inter, sans-serif`;
+        for (let i = state.measurements.length - 1; i >= 0; i--) {
+          const m = state.measurements[i];
+          const midX = (m.x1 + m.x2) / 2;
+          const topY = Math.min(m.y1, m.y2);
+          const lx = (typeof m.labelX === 'number') ? m.labelX : midX;
+          const ly = (typeof m.labelY === 'number') ? m.labelY : (topY - 28 * invScale);
+          const text = `${m.um.toFixed(1)} µm`;
+          const halfW = (ctx.measureText(text).width + 18 * invScale) / 2;
+          const halfH = (24 * invScale) / 2;
+          if (Math.abs(worldX - lx) <= halfW && Math.abs(worldY - ly) <= halfH) {
+            return { m, offsetX: lx - worldX, offsetY: ly - worldY };
+          }
         }
-        measurementsList.innerHTML = state.measurements.map((m, idx) => `
-          <div class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-slate-900/80 border border-slate-700/70">
-            <div class="flex items-center gap-2 min-w-0">
-              <span class="text-[11px] font-mono text-slate-400">#${idx + 1}</span>
-              <div>
-                <div class="text-xs font-bold text-white">${m.um.toFixed(1)} µm</div>
-                <span class="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold border ${m.bg}">${m.label}</span>
-              </div>
-            </div>
-            <button data-del-id="${m.id}" class="p-1.5 rounded-lg hover:bg-slate-700 text-slate-400 hover:text-rose-400 text-xs">✕</button>
-          </div>
-        `).join('');
-        measurementsList.querySelectorAll('[data-del-id]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            const id = Number(btn.dataset.delId);
-            state.measurements = state.measurements.filter(m => m.id !== id);
-            renderMeasurementsList(); render();
-          });
-        });
+        return null;
       }
-
-      function updateDensityUI() {
-        const count = state.markers.length;
-        densityBar.classList.toggle('hidden', count === 0);
-        if (count === 0) return;
-        densityCount.textContent = String(count);
-        if (count >= 7) {
-          densityTag.textContent = 'Normal (≥7)';
-          densityTag.className = 'px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-300';
-        } else {
-          densityTag.textContent = 'Baja (<7)';
-          densityTag.className = 'px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-300';
-        }
-      }
-
-      // ============================================================
-      // Eventos de Puntero (Táctil, S Pen, Mouse) — Precisión 1:1
-      // ============================================================
+// ... existing code ... -->
       canvas.addEventListener('pointerdown', e => {
         if (!getActiveFrame()) return;
         canvas.setPointerCapture(e.pointerId);
@@ -1139,8 +521,19 @@
           state.pinchStartZoom = state.zoom;
           state.pinchMidCanvas = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
           state.isDragging = false;
+          state.draggingLabel = null;
           state.activeLine = null;
           return;
+        }
+
+        // Permitir arrastrar cualquier etiqueta de medida (en Mover o Medir µm)
+        if (state.mode === 'pan' || state.mode === 'measure') {
+          const hit = hitTestLabel(wPt.x, wPt.y);
+          if (hit) {
+            state.isDragging = true;
+            state.draggingLabel = hit;
+            return;
+          }
         }
 
         if (state.mode === 'pan') {
@@ -1191,6 +584,13 @@
 
         if (!state.isDragging) return;
 
+        if (state.draggingLabel) {
+          state.draggingLabel.m.labelX = wPt.x + state.draggingLabel.offsetX;
+          state.draggingLabel.m.labelY = wPt.y + state.draggingLabel.offsetY;
+          render();
+          return;
+        }
+
         if (state.mode === 'pan') {
           state.panX = state.dragStartPan.x + (cPt.x - state.dragStartCanvas.x);
           state.panY = state.dragStartPan.y + (cPt.y - state.dragStartCanvas.y);
@@ -1217,6 +617,12 @@
         if (!state.isDragging) return;
         state.isDragging = false;
 
+        if (state.draggingLabel) {
+          state.draggingLabel = null;
+          render();
+          return;
+        }
+
         if (state.mode === 'calibrate' && state.activeLine) {
           if (dist(state.activeLine.x1, state.activeLine.y1, state.activeLine.x2, state.activeLine.y2) >= 5) {
             state.calibLine = { ...state.activeLine };
@@ -1230,7 +636,17 @@
           if (d >= 2 && state.pxPerMm) {
             const um = (d / state.pxPerMm) * 1000;
             const cls = classifyDiameter(um);
-            state.measurements.push({ id: state.nextId++, ...state.activeLine, um, ...cls });
+            const midX = (state.activeLine.x1 + state.activeLine.x2) / 2;
+            const topY = Math.min(state.activeLine.y1, state.activeLine.y2);
+            const invScale = 1 / state.zoom;
+            state.measurements.push({
+              id: state.nextId++,
+              ...state.activeLine,
+              um,
+              ...cls,
+              labelX: midX,
+              labelY: topY - 28 * invScale
+            });
             renderMeasurementsList();
           }
           state.activeLine = null;
